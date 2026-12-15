@@ -91,7 +91,25 @@ const readInitialPendingCheckIn = () => {
   return null;
 };
 
+const VALID_TABS = new Set(['today', 'diet', 'budget', 'study', 'report', 'settings']);
+
+const readEmbedConfig = () => {
+  if (typeof window === 'undefined') return { initialTab: 'today', isEmbed: false };
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const tabParam = params.get('tab');
+    const isEmbed = params.get('embed') === '1';
+    return {
+      initialTab: tabParam && VALID_TABS.has(tabParam) ? tabParam : 'today',
+      isEmbed,
+    };
+  } catch {
+    return { initialTab: 'today', isEmbed: false };
+  }
+};
+
 export default function App() {
+  const [{ initialTab, isEmbed }] = useState(() => readEmbedConfig());
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
   const [cloudReady, setCloudReady] = useState(false);
@@ -114,7 +132,7 @@ export default function App() {
   const [showNav, setShowNav] = useState(true);
   const lastScrollY = React.useRef(0);
   
-  const [activeTab, setActiveTab] = useState('today');
+  const [activeTab, setActiveTab] = useState(initialTab);
   const [isLoginMode, setIsLoginMode] = useState(true);
   const [authError, setAuthError] = useState('');
   const [resetSent, setResetSent] = useState(false);
@@ -884,7 +902,7 @@ export default function App() {
         lastSyncedTime={lastSyncedTime} 
         onSync={() => saveToFirestore()} 
       />
-      <div className="screen active" onScroll={handleScroll} style={{paddingBottom:'90px', flex:1, overflowY:'auto'}}>
+      <div className="screen active" onScroll={handleScroll} style={{paddingBottom: isEmbed ? '24px' : '90px', flex:1, overflowY:'auto'}}>
         {activeTab === 'today'    && <Today    DB={DB} NAMES={NAMES} META={META} syncData={syncData} FOOD={FOOD} SCHEDULE={SCHEDULE} workoutPlans={workoutPlans} />}
         {activeTab === 'diet'     && <Diet     FOOD={FOOD} syncData={syncData} DB={DB} NAMES={NAMES} META={META} profileInfo={profileInfo} DIET_PLAN={DIET_PLAN} syncDietPlan={syncDietPlan} syncProfileInfo={syncProfileInfo} />}
         {activeTab === 'budget'   && <Budget   BUDGET={BUDGET} syncBudget={syncBudget} BUDGET_SETTINGS={BUDGET_SETTINGS} profileInfo={profileInfo} />}
@@ -892,7 +910,7 @@ export default function App() {
         {activeTab === 'report'   && <Report   DB={DB} NAMES={NAMES} META={META} FOOD={FOOD} SCHEDULE={SCHEDULE} BUDGET={BUDGET} BUDGET_SETTINGS={BUDGET_SETTINGS} syncBudget={syncBudget} STUDY={STUDY} STUDY_SETTINGS={STUDY_SETTINGS} syncStudy={syncStudy} workoutPlans={workoutPlans} DIET_PLAN={DIET_PLAN} />}
         {activeTab === 'settings' && <Settings NAMES={NAMES} syncData={syncData} DB={DB} META={META} FOOD={FOOD} handleLogout={handleLogout} SCHEDULE={SCHEDULE} BUDGET_SETTINGS={BUDGET_SETTINGS} syncBudget={syncBudget} STUDY_SETTINGS={STUDY_SETTINGS} syncStudy={syncStudy} BUDGET={BUDGET} STUDY={STUDY} syncAiSettings={syncAiSettings} profileInfo={profileInfo} syncProfileInfo={syncProfileInfo} workoutPlans={workoutPlans} syncWorkoutPlans={syncWorkoutPlans} DIET_PLAN={DIET_PLAN} syncDietPlan={syncDietPlan} user={user} activeTheme={activeTheme} setActiveTheme={syncTheme} syncSplitCategories={syncSplitCategories} syncMoodEnergyConfig={syncMoodEnergyConfig} syncStatusResponses={syncStatusResponses} />}
       </div>
-      <BottomNav activeTab={activeTab} setActiveTab={setActiveTab} showNav={showNav} />
+      {!isEmbed && <BottomNav activeTab={activeTab} setActiveTab={setActiveTab} showNav={showNav} />}
       {aiEnabled && <AIChat DB={DB} NAMES={NAMES} META={META} FOOD={FOOD} BUDGET={BUDGET} STUDY={STUDY} SCHEDULE={SCHEDULE} syncAiSettings={syncAiSettings} profileInfo={profileInfo} workoutPlans={workoutPlans} userId={user?.uid} />}
       {toast && (
         <div 
@@ -957,7 +975,7 @@ export default function App() {
           </button>
         </div>
       )}
-      <PWAInstallPrompt />
+      {!isEmbed && <PWAInstallPrompt />}
     </div>
   );
 }
