@@ -177,8 +177,79 @@ function MemeSlider({ id, value, onChange, disabled, stages, anims, filters, bot
   );
 }
 
+/* ─── Timer helpers ─── */
+function formatTimerDuration(totalSeconds) {
+  const safe = Math.max(0, Math.floor(totalSeconds || 0));
+  const hrs = Math.floor(safe / 3600);
+  const mins = Math.floor((safe % 3600) / 60);
+  const secs = safe % 60;
+  return `${String(hrs).padStart(2, '0')}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+}
+
+function getCurrentHHMM() {
+  const now = new Date();
+  return `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+}
+
 /* ─── Main SessionMeta export ─── */
-export default function SessionMeta({ meta, isSkipped, handleMetaChange }) {
+export default function SessionMeta({ meta, isSkipped, handleMetaChange, updateMetaFields }) {
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const isTimerRunning = Boolean(meta.timerRunning && meta.timerStartedAt && !isSkipped);
+
+  useEffect(() => {
+    if (!isTimerRunning) return;
+    const id = setInterval(() => {
+      setNowMs(Date.now());
+    }, 1000);
+    return () => clearInterval(id);
+  }, [isTimerRunning]);
+
+  const elapsedSeconds = isTimerRunning
+    ? Math.max(0, Math.floor((nowMs - Number(meta.timerStartedAt)) / 1000))
+    : Number(meta.timerElapsedSeconds || 0);
+
+  const applyMetaUpdates = (updates) => {
+    if (updateMetaFields) {
+      updateMetaFields(updates);
+      return;
+    }
+    Object.entries(updates).forEach(([k, v]) => handleMetaChange(k, v));
+  };
+
+  const handleStartTimer = () => {
+    if (isSkipped) return;
+    const now = Date.now();
+    const priorMs = Number(meta.timerElapsedSeconds || 0) * 1000;
+    const shouldReplaceStart = !meta.start || (meta.start === '06:30' && !meta.autoCheckedIn && !meta.timerElapsedSeconds);
+    setNowMs(now);
+    applyMetaUpdates({
+      status: meta.status === 'Skipped' ? 'Completed' : (meta.status || 'Completed'),
+      start: shouldReplaceStart ? getCurrentHHMM() : meta.start,
+      end: '',
+      timerStartedAt: now - priorMs,
+      timerRunning: true,
+    });
+  };
+
+  const handleFinishTimer = () => {
+    const finalSeconds = meta.timerStartedAt
+      ? Math.max(0, Math.floor((Date.now() - Number(meta.timerStartedAt)) / 1000))
+      : Number(meta.timerElapsedSeconds || 0);
+    applyMetaUpdates({
+      end: getCurrentHHMM(),
+      timerRunning: false,
+      timerStartedAt: null,
+      timerElapsedSeconds: finalSeconds,
+    });
+  };
+
+  const handleResetTimer = () => {
+    applyMetaUpdates({
+      timerRunning: false,
+      timerStartedAt: null,
+      timerElapsedSeconds: 0,
+    });
+  };
   // Load config from localStorage (user-customised labels + images)
   const [moodStages, setMoodStages] = useState(() => {
     const cfg = loadMoodEnergyConfig();
@@ -252,6 +323,103 @@ export default function SessionMeta({ meta, isSkipped, handleMetaChange }) {
           }}
         />
       )}
+      {/* Live Workout Timer */}
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: '12px',
+          padding: '12px 14px',
+          marginBottom: '14px',
+          borderRadius: '14px',
+          background: isTimerRunning ? 'rgba(200, 241, 53, 0.08)' : 'var(--bg3)',
+          border: `1px solid ${isTimerRunning ? 'rgba(200, 241, 53, 0.4)' : 'var(--border2)'}`,
+          transition: 'all 0.25s ease',
+        }}
+      >
+        <div style={{ minWidth: 0 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '2px' }}>
+            <span style={{ fontSize: '10px', fontWeight: 700, letterSpacing: '0.08em', color: isTimerRunning ? 'var(--accent)' : 'var(--text3)', textTransform: 'uppercase' }}>
+              {isTimerRunning ? '● Live Workout Timer' : 'Workout Timer'}
+            </span>
+            {meta.autoCheckedIn && (
+              <span style={{ fontSize: '9px', fontWeight: 700, padding: '1px 6px', borderRadius: '999px', background: 'rgba(16, 185, 129, 0.16)', color: '#34D399', border: '1px solid rgba(52, 211, 153, 0.35)' }}>
+                AUTO CHECK-IN
+              </span>
+            )}
+          </div>
+          <div style={{ fontFamily: "'DM Mono', monospace", fontSize: '22px', fontWeight: 700, color: isTimerRunning ? 'var(--accent)' : 'var(--text)', fontVariantNumeric: 'tabular-nums', lineHeight: 1.2 }}>
+            {formatTimerDuration(elapsedSeconds)}
+          </div>
+          <div style={{ fontSize: '10px', color: 'var(--text3)', marginTop: '2px' }}>
+            {isTimerRunning
+              ? `Started at ${meta.start || getCurrentHHMM()}`
+              : elapsedSeconds > 0
+                ? `Logged ${meta.start || '--:--'} - ${meta.end || '--:--'}`
+                : 'Tap Start when you begin or auto-starts on gym arrival'}
+          </div>
+        </div>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
+          {!isTimerRunning ? (
+            <button
+              type="button"
+              onClick={handleStartTimer}
+              disabled={isSkipped}
+              style={{
+                padding: '9px 14px',
+                borderRadius: '10px',
+                border: 'none',
+                background: isSkipped ? 'var(--bg4)' : 'var(--accent)',
+                color: isSkipped ? 'var(--text3)' : '#000',
+                fontSize: '12px',
+                fontWeight: 700,
+                cursor: isSkipped ? 'not-allowed' : 'pointer',
+              }}
+            >
+              {elapsedSeconds > 0 ? '▶ Resume' : '▶ Start'}
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={handleFinishTimer}
+              style={{
+                padding: '9px 14px',
+                borderRadius: '10px',
+                border: '1px solid rgba(255, 77, 77, 0.4)',
+                background: 'rgba(255, 77, 77, 0.16)',
+                color: '#FF6B6B',
+                fontSize: '12px',
+                fontWeight: 700,
+                cursor: 'pointer',
+              }}
+            >
+              ⏹ Finish
+            </button>
+          )}
+          {(isTimerRunning || elapsedSeconds > 0) && (
+            <button
+              type="button"
+              onClick={handleResetTimer}
+              title="Reset timer"
+              style={{
+                padding: '9px 10px',
+                borderRadius: '10px',
+                border: '1px solid var(--border2)',
+                background: 'var(--bg2)',
+                color: 'var(--text2)',
+                fontSize: '12px',
+                fontWeight: 700,
+                cursor: 'pointer',
+              }}
+            >
+              ↺
+            </button>
+          )}
+        </div>
+      </div>
+
       {/* Standard meta grid */}
       <div className="meta-grid">
         <div className="meta-group">

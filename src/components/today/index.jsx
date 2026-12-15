@@ -209,15 +209,23 @@ export default function Today({ DB, NAMES, META, syncData, FOOD, SCHEDULE, worko
     syncData(newDB, NAMES, META, FOOD, SCHEDULE);
   };
 
-  const handleMetaChange = (field, value) => {
+  const updateMetaFields = (updates) => {
     const newMeta = { ...META };
-    if(!newMeta[key]) newMeta[key] = { ...meta };
-    newMeta[key][field] = value;
-    if (field === 'status' && value === 'Skipped') {
-      newMeta[key].start = '';
-      newMeta[key].end = '';
+    const current = newMeta[key] ? { ...newMeta[key] } : { ...meta };
+    const merged = { ...current, ...updates };
+    if (updates.status === 'Skipped') {
+      merged.start = '';
+      merged.end = '';
+      merged.timerRunning = false;
+      merged.timerStartedAt = null;
+      merged.timerElapsedSeconds = 0;
     }
-    syncData(DB, NAMES, newMeta, FOOD);
+    newMeta[key] = merged;
+    syncData(DB, NAMES, newMeta, FOOD, SCHEDULE);
+  };
+
+  const handleMetaChange = (field, value) => {
+    updateMetaFields({ [field]: value });
   };
 
   const saveToday = () => {
@@ -228,6 +236,9 @@ export default function Today({ DB, NAMES, META, syncData, FOOD, SCHEDULE, worko
   if(!plan.muscles.length) {
     return (
       <div id="today-content">
+        {meta.timerRunning && (
+          <SessionMeta meta={meta} isSkipped={isSkipped} handleMetaChange={handleMetaChange} updateMetaFields={updateMetaFields} />
+        )}
         <div className="rest-card scroll-reveal">
           <div className="rest-icon">🛌</div>
           <div className="rest-title">Rest day</div>
@@ -261,7 +272,7 @@ export default function Today({ DB, NAMES, META, syncData, FOOD, SCHEDULE, worko
         </div>
       </div>
 
-      <SessionMeta meta={meta} isSkipped={isSkipped} handleMetaChange={handleMetaChange} />
+      <SessionMeta meta={meta} isSkipped={isSkipped} handleMetaChange={handleMetaChange} updateMetaFields={updateMetaFields} />
 
       {plan.muscles.map(m => {
         // When Full Body is active, hide regular split muscles — only show Abs, Progressive, FullBody

@@ -14,7 +14,7 @@ import Budget from './components/budget';
 import Study from './components/study';
 import AIChat from './components/AIChat';
 import PWAInstallPrompt from './components/PWAInstallPrompt';
-import { DEFAULT_PLAN, DEFAULT_DIET_PLAN, THEMES } from './data';
+import { DEFAULT_PLAN, DEFAULT_DIET_PLAN, THEMES, dateKey } from './data';
 import { syncFrontendRAG } from './utils/rag';
 import './index.css';
 
@@ -47,9 +47,55 @@ const sanitizeForFirestore = (val) => {
   return val;
 };
 
+const postToNative = (payload) => {
+  try {
+    if (typeof window !== 'undefined' && window.ReactNativeWebView && typeof window.ReactNativeWebView.postMessage === 'function') {
+      window.ReactNativeWebView.postMessage(JSON.stringify(payload));
+    }
+  } catch (err) {
+    console.error('Native bridge post failed', err);
+  }
+};
+
+const formatNowHHMM = (ms = Date.now()) => {
+  const d = new Date(ms);
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+};
+
+const readInitialPendingCheckIn = () => {
+  if (typeof window === 'undefined') return null;
+  if (window.__LIFETRAKER_PENDING_CHECKIN__) {
+    return window.__LIFETRAKER_PENDING_CHECKIN__;
+  }
+  try {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('gymCheckin') === '1') {
+      const arrivedAt = Number(params.get('arrivedAt')) || Date.now();
+      const checkIn = {
+        dateKey: params.get('dateKey') || dateKey(new Date(arrivedAt)),
+        startTime: params.get('startTime') || formatNowHHMM(arrivedAt),
+        arrivedAt,
+      };
+      params.delete('gymCheckin');
+      params.delete('startTime');
+      params.delete('arrivedAt');
+      params.delete('dateKey');
+      const nextSearch = params.toString();
+      const cleanUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}${window.location.hash}`;
+      window.history.replaceState({}, '', cleanUrl);
+      return checkIn;
+    }
+  } catch (err) {
+    console.error('Failed to parse URL gym check-in', err);
+  }
+  return null;
+};
+
 export default function App() {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [cloudReady, setCloudReady] = useState(false);
+  const [pendingCheckIn, setPendingCheckIn] = useState(() => readInitialPendingCheckIn());
   const [activeTheme, setActiveTheme] = useState(() => {
     return localStorage.getItem('gm_active_theme') || 'cyber-lime';
   });
@@ -226,7 +272,14 @@ export default function App() {
     let unsubSnapshot = null;
     const unsub = onAuthStateChanged(auth, async (u) => {
       setUser(u);
+      setCloudReady(false);
       if(u) {
+        postToNative({
+          type: 'LIFETRAKER_AUTH_SESSION',
+          uid: u.uid,
+          email: u.email || '',
+          refreshToken: u.refreshToken || '',
+        });
         // Load offline cache immediately to bypass splash screen quickly
         try {
           const lDb = localStorage.getItem('gdb'); if (lDb) setDB(JSON.parse(lDb));
@@ -393,10 +446,12 @@ export default function App() {
             ];
             keysToRemove.forEach(k => localStorage.removeItem(k));
           }
+          setCloudReady(true);
           setLoading(false);
         }, (error) => {
           console.error("Cloud subscription failed", error);
           setSyncError(error.message || String(error));
+          setCloudReady(true);
           setLoading(false);
         });
       } else {
@@ -439,6 +494,18 @@ export default function App() {
       unsub();
       if (unsubSnapshot) unsubSnapshot();
     };
+  }, []);
+
+  const latestSyncRef = useRef(null);
+
+  useEffect(() => {
+    const handleNativeCheckIn = (event) => {
+      if (event?.detail) {
+        setPendingCheckIn(event.detail);
+      }
+    };
+    window.addEventListener('lifetraker:gymCheckIn', handleNativeCheckIn);
+    return () => window.removeEventListener('lifetraker:gymCheckIn', handleNativeCheckIn);
   }, []);
 
   useEffect(() => {
@@ -524,6 +591,79 @@ export default function App() {
     syncFrontendRAG('workout', prevDB, newDB, config, { namesMap: newNAMES });
     syncFrontendRAG('food', prevFOOD, newFOOD, config);
   };
+
+  useEffect(() => {
+    latestSyncRef.current = { DB, NAMES, META, FOOD, SCHEDULE, syncData };
+  });
+
+  useEffect(() => {
+    if (!user || !cloudReady || !pendingCheckIn) return;
+    let cancelled = false;
+
+    const applyPendingCheckIn = async () => {
+      const ctx = latestSyncRef.current;
+      if (!ctx) return;
+      const todayKey = dateKey(new Date());
+      const checkIn = pendingCheckIn;
+
+      if (checkIn.dateKey && checkIn.dateKey !== todayKey) {
+        if (!cancelled) {
+          setPendingCheckIn(null);
+          if (typeof window !== 'undefined') delete window.__LIFETRAKER_PENDING_CHECKIN__;
+          postToNative({ type: 'LIFETRAKER_CHECKIN_CONSUMED', dateKey: checkIn.dateKey, expired: true });
+        }
+        return;
+      }
+
+      const existing = ctx.META[todayKey] || {};
+      const arrivedAt = Number(checkIn.arrivedAt) || existing.arrivedAt || Date.now();
+      const arrivalTime = checkIn.startTime || existing.start || formatNowHHMM(arrivedAt);
+
+      if (existing.timerRunning && existing.arrivedAt === arrivedAt) {
+        if (!cancelled) {
+          setPendingCheckIn(null);
+          if (typeof window !== 'undefined') delete window.__LIFETRAKER_PENDING_CHECKIN__;
+          postToNative({ type: 'LIFETRAKER_CHECKIN_CONSUMED', dateKey: todayKey, arrivedAt });
+        }
+        return;
+      }
+
+      const updatedTodayMeta = {
+        mood: '',
+        energy: 0,
+        bw: '',
+        notes: '',
+        ...existing,
+        status: existing.status === 'Skipped' ? 'Completed' : (existing.status || 'Completed'),
+        start: arrivalTime,
+        end: existing.timerRunning ? (existing.end || '') : '',
+        arrivedAt,
+        timerStartedAt: existing.timerRunning && existing.timerStartedAt ? existing.timerStartedAt : Date.now(),
+        timerRunning: true,
+        autoCheckedIn: true,
+      };
+
+      const nextMeta = { ...ctx.META, [todayKey]: updatedTodayMeta };
+      if (cancelled) return;
+
+      setPendingCheckIn(null);
+      if (typeof window !== 'undefined') delete window.__LIFETRAKER_PENDING_CHECKIN__;
+      setActiveTab('today');
+      setToast({
+        message: `Checked in at ${arrivalTime}! Your workout timer is running ⏱️`,
+        status: 'Completed',
+      });
+
+      await ctx.syncData(ctx.DB, ctx.NAMES, nextMeta, ctx.FOOD, ctx.SCHEDULE);
+      postToNative({ type: 'LIFETRAKER_CHECKIN_CONSUMED', dateKey: todayKey, arrivedAt });
+    };
+
+    const timerId = setTimeout(applyPendingCheckIn, 0);
+    return () => {
+      cancelled = true;
+      clearTimeout(timerId);
+    };
+  }, [user, cloudReady, pendingCheckIn]);
 
   const syncBudget = async (newBudget, newSettings = BUDGET_SETTINGS) => {
     const prevBudget = BUDGET;
@@ -643,6 +783,7 @@ export default function App() {
   };
 
   const handleLogout = async () => {
+    postToNative({ type: 'LIFETRAKER_AUTH_LOGOUT' });
     await signOut(auth);
     // Reset React state values to clean default values
     setDB({});
