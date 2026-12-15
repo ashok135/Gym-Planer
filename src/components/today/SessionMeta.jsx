@@ -231,6 +231,18 @@ export default function SessionMeta({ meta, isSkipped, handleMetaChange, updateM
     });
   };
 
+  const handlePauseTimer = () => {
+    const pausedSeconds = meta.timerStartedAt
+      ? Math.max(0, Math.floor((Date.now() - Number(meta.timerStartedAt)) / 1000))
+      : Number(meta.timerElapsedSeconds || 0);
+    applyMetaUpdates({
+      end: '',
+      timerRunning: false,
+      timerStartedAt: null,
+      timerElapsedSeconds: pausedSeconds,
+    });
+  };
+
   const handleFinishTimer = () => {
     const finalSeconds = meta.timerStartedAt
       ? Math.max(0, Math.floor((Date.now() - Number(meta.timerStartedAt)) / 1000))
@@ -381,22 +393,40 @@ export default function SessionMeta({ meta, isSkipped, handleMetaChange, updateM
               {elapsedSeconds > 0 ? '▶ Resume' : '▶ Start'}
             </button>
           ) : (
-            <button
-              type="button"
-              onClick={handleFinishTimer}
-              style={{
-                padding: '9px 14px',
-                borderRadius: '10px',
-                border: '1px solid rgba(255, 77, 77, 0.4)',
-                background: 'rgba(255, 77, 77, 0.16)',
-                color: '#FF6B6B',
-                fontSize: '12px',
-                fontWeight: 700,
-                cursor: 'pointer',
-              }}
-            >
-              ⏹ Finish
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={handlePauseTimer}
+                style={{
+                  padding: '9px 12px',
+                  borderRadius: '10px',
+                  border: '1px solid rgba(251, 191, 36, 0.4)',
+                  background: 'rgba(251, 191, 36, 0.16)',
+                  color: '#FBBF24',
+                  fontSize: '12px',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                }}
+              >
+                ⏸ Pause
+              </button>
+              <button
+                type="button"
+                onClick={handleFinishTimer}
+                style={{
+                  padding: '9px 12px',
+                  borderRadius: '10px',
+                  border: '1px solid rgba(52, 211, 153, 0.4)',
+                  background: 'rgba(16, 185, 129, 0.16)',
+                  color: '#34D399',
+                  fontSize: '12px',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                }}
+              >
+                ⏹ Finish
+              </button>
+            </>
           )}
           {(isTimerRunning || elapsedSeconds > 0) && (
             <button

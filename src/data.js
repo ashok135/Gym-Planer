@@ -232,5 +232,33 @@ export const THEMES = [
       border: '#202020',
       border2: '#2e2e2e'
     }
+  },
+  {
+    id: 'pixel-blue',
+    name: 'Google Blue',
+    colors: {
+      accent: '#8ab4f8',
+      accent2: '#669df6',
+      bg: '#0b1018',
+      bg2: '#131b26',
+      bg3: '#1c2635',
+      bg4: '#253346',
+      border: '#243142',
+      border2: '#33455d'
+    }
+  },
+  {
+    id: 'emerald-fit',
+    name: 'Fit Mint',
+    colors: {
+      accent: '#34d399',
+      accent2: '#10b981',
+      bg: '#071210',
+      bg2: '#0f1f1c',
+      bg3: '#172c27',
+      bg4: '#213b35',
+      border: '#1c352f',
+      border2: '#294c44'
+    }
   }
 ];
